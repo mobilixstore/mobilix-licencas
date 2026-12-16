@@ -17,6 +17,11 @@ app.get('/', (req, res) => {
 })
 
 const PORTA = process.env.PORT || 3002
-app.listen(PORTA, () => {
-  console.log('Servidor de licenças rodando na porta ' + PORTA)
-})
+// Confere o banco (colunas do Tom Certo) e só então liga o servidor
+require('./src/config/migrar').migrar()
+  .catch((err) => console.error('Aviso: não foi possível conferir o banco:', err.message))
+  .finally(() => {
+    app.listen(PORTA, () => {
+      console.log('Servidor de licenças rodando na porta ' + PORTA)
+    })
+  })

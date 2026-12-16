@@ -5,6 +5,7 @@ const db = require('../config/database')
 const { getPlano } = require('../config/planos')
 const { gerarChaveLicenca } = require('../utils/gerarChave')
 const { enviarEmailLicenca } = require('../utils/enviarEmail')
+const { processarPagamentoTomCerto } = require('../utils/tomcerto')
 
 const client = new MercadoPagoConfig({ accessToken: process.env.MP_ACCESS_TOKEN })
 
@@ -31,6 +32,14 @@ router.post('/mercadopago', async (req, res) => {
     if (!email || !email.includes('@')) {
       console.error('Pagamento aprovado sem email do comprador:', idPagamento)
       return res.status(200).send('ok')
+    }
+
+    // Tom Certo: licença com validade, renovação soma dias na mesma chave
+    const planoTomCerto = getPlano(planoId)
+    if (planoTomCerto.produto === 'tomcerto') {
+      const lic = await processarPagamentoTomCerto({ idPagamento, email, plano: planoTomCerto })
+      if (lic) console.log('Tom Certo Pro (' + lic.tipo + '):', lic.chave, 'para', email)
+      return res.status(200).send(lic ? 'ok' : 'ja processado')
     }
 
     const [existente] = await db.query(

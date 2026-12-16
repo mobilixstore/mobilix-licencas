@@ -1,0 +1,18 @@
+// Ajustes no banco que rodam sozinhos quando o servidor liga.
+// Só ACRESCENTA colunas e tabelas (nunca apaga nada), então as licenças do MobilixStore continuam iguais.
+const db = require('./database')
+
+async function migrar() {
+  await db.query("ALTER TABLE licencas ADD COLUMN IF NOT EXISTS produto VARCHAR(30) NOT NULL DEFAULT 'mobilixstore'")
+  await db.query('ALTER TABLE licencas ADD COLUMN IF NOT EXISTS expira_em TIMESTAMP NULL')
+  // Cada pagamento aprovado só é processado uma vez (o Mercado Pago pode avisar repetido)
+  await db.query(`CREATE TABLE IF NOT EXISTS pagamentos_processados (
+    id_pagamento VARCHAR(100) PRIMARY KEY,
+    licenca_id INT REFERENCES licencas(id) ON DELETE SET NULL,
+    plano_id VARCHAR(50),
+    processado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+  )`)
+  console.log('Banco de licenças conferido (Tom Certo pronto).')
+}
+
+module.exports = { migrar }

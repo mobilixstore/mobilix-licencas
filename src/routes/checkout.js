@@ -1,7 +1,7 @@
 const express = require('express')
 const router = express.Router()
 const { MercadoPagoConfig, Preference } = require('mercadopago')
-const { getPlano } = require('../config/planos')
+const { getPlano, getPlanoExato } = require('../config/planos')
 
 const client = new MercadoPagoConfig({ accessToken: process.env.MP_ACCESS_TOKEN })
 
@@ -9,6 +9,12 @@ router.post('/criar', async (req, res) => {
   try {
     const { planoId, email } = req.body
     const plano = getPlano(planoId || 'basico')
+    const tomCerto = getPlanoExato(planoId)?.produto === 'tomcerto'
+    const emailLimpo = String(email || '').trim().toLowerCase()
+    if (tomCerto && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailLimpo)) {
+      return res.status(400).json({ erro: 'Informe um e-mail válido: a chave do Tom Certo Pro chega por e-mail.' })
+    }
+    const urlTomCerto = (process.env.TOMCERTO_URL || 'https://tom-certo-production.up.railway.app').replace(/\/+$/, '')
 
     const preference = new Preference(client)
     const resultado = await preference.create({
@@ -23,9 +29,15 @@ router.post('/criar', async (req, res) => {
           },
         ],
         metadata: {
-          plano_id: plano.id, email_cliente: email || '',
+          plano_id: plano.id, email_cliente: tomCerto ? emailLimpo : (email || ''),
         },
-        back_urls: {
+        ...(tomCerto ? { payer: { email: emailLimpo }, statement_descriptor: 'TOMCERTO' } : {}),
+        back_urls: tomCerto ? {
+          // O app mostra a mensagem certa; a chave só chega por e-mail, depois do pagamento aprovado
+          success: urlTomCerto + '/retorno-pagamento?status=aprovado',
+          failure: urlTomCerto + '/retorno-pagamento?status=erro',
+          pending: urlTomCerto + '/retorno-pagamento?status=pendente',
+        } : {
           // O download NUNCA vai aqui: ele so chega por e-mail, depois do pagamento aprovado
           success: 'https://mobilix-vitrine.onrender.com/obrigado.html',
           failure: 'https://mobilix-vitrine.onrender.com/erro-pagamento.html',

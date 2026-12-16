@@ -85,4 +85,94 @@ router.post('/verificar', async (req, res) => {
   }
 })
 
+// ======================= Tom Certo =======================
+// Licença com validade (expira_em) e até N aparelhos. Não mexe nas rotas do MobilixStore acima.
+const { enviarEmailTomCerto } = require('../utils/tomcerto')
+
+function respostaTomCerto(licenca) {
+  return {
+    valida: true,
+    plano: licenca.plano_id,
+    expiraEm: new Date(licenca.expira_em).toISOString(),
+    aparelhos: licenca.maquinas_permitidas,
+  }
+}
+function chaveLimpa(c) { return String(c || '').trim().toUpperCase().replace(/\s+/g, '') }
+function aparelhoValido(id) { return typeof id === 'string' && /^[A-Za-z0-9-]{8,80}$/.test(id) }
+
+async function buscarTomCerto(chave) {
+  const [l] = await db.query("SELECT * FROM licencas WHERE chave = ? AND produto = 'tomcerto'", [chave])
+  return l[0] || null
+}
+function problema(licenca) {
+  if (!licenca) return [404, 'Chave não encontrada. Confira se digitou igual ao e-mail (começa com TOMC-).']
+  if (licenca.status !== 'ativa') return [403, 'Esta chave está bloqueada. Fale com a Mobilix.']
+  if (!licenca.expira_em || new Date(licenca.expira_em) <= new Date()) return [403, 'Esta chave venceu. Renove o Tom Certo Pro com o mesmo e-mail para continuar usando a mesma chave.']
+  return null
+}
+
+router.post('/tomcerto/ativar', async (req, res) => {
+  const chave = chaveLimpa(req.body?.chave)
+  const { idMaquina, nomeMaquina } = req.body || {}
+  if (!chave || !aparelhoValido(idMaquina)) return res.status(400).json({ erro: 'Informe a chave do Tom Certo Pro.' })
+  try {
+    const licenca = await buscarTomCerto(chave)
+    const p = problema(licenca)
+    if (p) return res.status(p[0]).json({ erro: p[1] })
+    const [ja] = await db.query('SELECT id FROM licencas_maquinas WHERE licenca_id = ? AND id_maquina = ?', [licenca.id, idMaquina])
+    if (ja.length === 0) {
+      const [c] = await db.query('SELECT COUNT(*) AS total FROM licencas_maquinas WHERE licenca_id = ?', [licenca.id])
+      if (Number(c[0].total) >= licenca.maquinas_permitidas) {
+        return res.status(403).json({ erro: `Esta chave já está ativa em ${licenca.maquinas_permitidas} aparelhos. Para trocar de aparelho, fale com a Mobilix.` })
+      }
+      await db.query('INSERT INTO licencas_maquinas (licenca_id, id_maquina, nome_maquina) VALUES (?, ?, ?)', [licenca.id, idMaquina, String(nomeMaquina || 'Aparelho').slice(0, 150)])
+    }
+    res.json({ sucesso: true, ...respostaTomCerto(licenca) })
+  } catch (err) {
+    console.error('Erro ao ativar Tom Certo:', err.message)
+    res.status(500).json({ erro: 'Erro ao ativar a chave. Tente de novo em instantes.' })
+  }
+})
+
+router.post('/tomcerto/verificar', async (req, res) => {
+  const chave = chaveLimpa(req.body?.chave)
+  const { idMaquina } = req.body || {}
+  if (!chave || !aparelhoValido(idMaquina)) return res.status(400).json({ valida: false })
+  try {
+    const licenca = await buscarTomCerto(chave)
+    const p = problema(licenca)
+    if (p) return res.json({ valida: false, motivo: p[1] })
+    const [m] = await db.query('SELECT id FROM licencas_maquinas WHERE licenca_id = ? AND id_maquina = ?', [licenca.id, idMaquina])
+    if (m.length === 0) return res.json({ valida: false, motivo: 'Este aparelho não está ativado com esta chave.' })
+    res.json(respostaTomCerto(licenca))
+  } catch (err) {
+    console.error('Erro ao verificar Tom Certo:', err.message)
+    res.status(503).json({ valida: false, erro: 'indisponivel' })
+  }
+})
+
+// Reenvia a chave para o e-mail da compra. A resposta é sempre a mesma (não revela quem comprou).
+const pedidosReenvio = new Map()
+router.post('/tomcerto/reenviar', async (req, res) => {
+  const email = String(req.body?.email || '').trim().toLowerCase()
+  const generica = { mensagem: 'Se houver uma chave do Tom Certo Pro para este e-mail, ela foi reenviada. Veja também a caixa de spam.' }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ erro: 'Informe o e-mail usado na compra.' })
+  const agora = Date.now()
+  const ultimos = (pedidosReenvio.get(email) || []).filter((t) => agora - t < 3600000)
+  if (ultimos.length >= 3) return res.json(generica)
+  pedidosReenvio.set(email, [...ultimos, agora])
+  try {
+    const [l] = await db.query(
+      "SELECT * FROM licencas WHERE produto = 'tomcerto' AND LOWER(email_cliente) = ? AND status = 'ativa' ORDER BY id DESC LIMIT 1",
+      [email]
+    )
+    if (l[0]) {
+      await enviarEmailTomCerto({ destinatario: l[0].email_cliente, nomeCliente: l[0].nome_cliente || 'Cliente', chave: l[0].chave, expiraEm: l[0].expira_em, tipo: 'reenvio' })
+    }
+  } catch (err) {
+    console.error('Erro ao reenviar chave Tom Certo:', err.message)
+  }
+  res.json(generica)
+})
+
 module.exports = router

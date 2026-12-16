@@ -20,10 +20,37 @@ const PLANOS = {
     preco: 997,
     descricao: 'Licença para uso em até 10 computadores (rede de lojas)',
   },
+
+  // ===== Tom Certo (app para cantores) =====
+  // Pagamento único que libera o plano Pro por um período (a conta do Mercado Pago não faz assinatura).
+  // Comprar de novo com o mesmo e-mail soma os dias na mesma chave.
+  'tomcerto-mensal': {
+    id: 'tomcerto-mensal',
+    produto: 'tomcerto',
+    nome: 'Tom Certo Pro — 30 dias',
+    maquinas: 3,
+    dias: 30,
+    preco: 29.9,
+    descricao: 'Tom Certo Pro por 30 dias, em até 3 aparelhos',
+  },
+  'tomcerto-anual': {
+    id: 'tomcerto-anual',
+    produto: 'tomcerto',
+    nome: 'Tom Certo Pro — 1 ano',
+    maquinas: 3,
+    dias: 365,
+    preco: 238.9,
+    descricao: 'Tom Certo Pro por 1 ano, em até 3 aparelhos',
+  },
 }
 
 function getPlano(id) {
   return PLANOS[id] || PLANOS.basico
 }
 
-module.exports = { PLANOS, getPlano }
+// Devolve o plano só se existir (sem cair no Básico por engano)
+function getPlanoExato(id) {
+  return Object.prototype.hasOwnProperty.call(PLANOS, id) ? PLANOS[id] : null
+}
+
+module.exports = { PLANOS, getPlano, getPlanoExato }
