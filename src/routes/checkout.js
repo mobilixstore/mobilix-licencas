@@ -50,8 +50,10 @@ router.post('/criar', async (req, res) => {
 
     res.json({ linkPagamento: resultado.init_point })
   } catch (err) {
-    console.error('Erro ao criar checkout:', err.message)
-    res.status(500).json({ erro: 'Não foi possível gerar o link de pagamento.' })
+    // Mostra o motivo devolvido pelo Mercado Pago (sem nenhuma chave), para achar o problema rápido
+    const detalhe = [err.message, err.error, err.status, err.cause && JSON.stringify(err.cause)].filter(Boolean).join(' | ').slice(0, 300)
+    console.error('Erro ao criar checkout:', detalhe)
+    res.status(500).json({ erro: 'Não foi possível gerar o link de pagamento.', detalhe })
   }
 })
 
