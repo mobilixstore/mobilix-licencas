@@ -87,7 +87,7 @@ router.post('/verificar', async (req, res) => {
 
 // ======================= Tom Certo =======================
 // Licença com validade (expira_em) e até N aparelhos. Não mexe nas rotas do MobilixStore acima.
-const { enviarEmailTomCerto } = require('../utils/tomcerto')
+const { enviarEmailTomCerto, criarTesteTomCerto } = require('../utils/tomcerto')
 
 function respostaTomCerto(licenca) {
   return {
@@ -107,7 +107,7 @@ async function buscarTomCerto(chave) {
 function problema(licenca) {
   if (!licenca) return [404, 'Chave não encontrada. Confira se digitou igual ao e-mail (começa com TOMC-).']
   if (licenca.status !== 'ativa') return [403, 'Esta chave está bloqueada. Fale com a Mobilix.']
-  if (!licenca.expira_em || new Date(licenca.expira_em) <= new Date()) return [403, 'Esta chave venceu. Renove o Tom Certo Pro com o mesmo e-mail para continuar usando a mesma chave.']
+  if (!licenca.expira_em || new Date(licenca.expira_em) <= new Date()) return [403, licenca.plano_id === 'tomcerto-teste' ? 'Seu teste grátis de 7 dias terminou. Assine o Tom Certo com o mesmo e-mail para continuar usando a mesma chave.' : 'Esta chave venceu. Renove o Tom Certo Pro com o mesmo e-mail para continuar usando a mesma chave.']
   return null
 }
 
@@ -173,6 +173,31 @@ router.post('/tomcerto/reenviar', async (req, res) => {
     console.error('Erro ao reenviar chave Tom Certo:', err.message)
   }
   res.json(generica)
+})
+
+// Teste grátis de 7 dias: cadastro só com e-mail. A chave chega no e-mail com um botão que ativa sozinho.
+const pedidosTeste = new Map()
+router.post('/tomcerto/teste', async (req, res) => {
+  const email = String(req.body?.email || '').trim().toLowerCase()
+  const { idMaquina } = req.body || {}
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 150) return res.status(400).json({ erro: 'Informe um e-mail válido.' })
+  if (!aparelhoValido(idMaquina)) return res.status(400).json({ erro: 'Identificação do aparelho inválida. Recarregue o app.' })
+  const ip = String(req.headers['x-forwarded-for'] || req.ip || '').split(',')[0].trim()
+  const agora = Date.now()
+  const chaveLimite = ip || email
+  const ultimos = (pedidosTeste.get(chaveLimite) || []).filter((t) => agora - t < 3600000)
+  if (ultimos.length >= 5) return res.status(429).json({ erro: 'Muitos pedidos seguidos. Tente de novo daqui a 1 hora.' })
+  pedidosTeste.set(chaveLimite, [...ultimos, agora])
+  try {
+    const r = await criarTesteTomCerto({ email, idMaquina })
+    if (r.tipo === 'aparelho') return res.status(409).json({ erro: 'Este aparelho já usou o teste grátis. Assine o Tom Certo para continuar, ou entre com a chave que chegou no seu e-mail.' })
+    res.json({ mensagem: r.tipo === 'novo'
+      ? `Pronto! Enviamos sua chave de acesso para ${email}. Abra o e-mail e toque em "Entrar no Tom Certo" (veja também o spam).`
+      : `Este e-mail já tem cadastro no Tom Certo. Reenviamos a chave para ${email} (veja também o spam).` })
+  } catch (err) {
+    console.error('Erro ao criar teste Tom Certo:', err.message)
+    res.status(500).json({ erro: 'Não foi possível criar o teste agora. Tente de novo em instantes.' })
+  }
 })
 
 module.exports = router

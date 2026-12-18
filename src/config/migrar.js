@@ -12,6 +12,15 @@ async function migrar() {
     plano_id VARCHAR(50),
     processado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP
   )`)
+  // Teste grátis do Tom Certo: um por e-mail e um por aparelho
+  await db.query(`CREATE TABLE IF NOT EXISTS testes_tomcerto (
+    id SERIAL PRIMARY KEY,
+    email VARCHAR(150) NOT NULL UNIQUE,
+    id_maquina VARCHAR(80) NOT NULL,
+    licenca_id INT REFERENCES licencas(id) ON DELETE SET NULL,
+    criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+  )`)
+  await db.query('CREATE INDEX IF NOT EXISTS testes_tomcerto_maquina ON testes_tomcerto (id_maquina)')
   console.log('Banco de licenças conferido (Tom Certo pronto).')
 }
 

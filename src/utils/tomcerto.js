@@ -5,7 +5,7 @@ const nodemailer = require('nodemailer')
 const db = require('../config/database')
 const { gerarChaveLicenca } = require('./gerarChave')
 
-const URL_APP = () => (process.env.TOMCERTO_URL || 'https://tom-certo-production.up.railway.app').replace(/\/+$/, '')
+const URL_APP = () => (process.env.TOMCERTO_URL || 'https://www.tomcertoapp.com.br').replace(/\/+$/, '')
 
 const transporter = nodemailer.createTransport({
   service: 'gmail',
@@ -19,8 +19,11 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 
 async function enviarEmailTomCerto({ destinatario, nomeCliente, chave, expiraEm, plano, tipo }) {
   const app = URL_APP()
-  const titulo = tipo === 'renovacao' ? 'Seu Tom Certo Pro foi renovado!' : tipo === 'reenvio' ? 'Aqui está a sua chave do Tom Certo Pro' : 'Seu Tom Certo Pro chegou!'
-  const intro = tipo === 'renovacao'
+  const teste = tipo === 'teste'
+  const titulo = teste ? 'Seu teste grátis do Tom Certo começou!' : tipo === 'renovacao' ? 'Seu Tom Certo Pro foi renovado!' : tipo === 'reenvio' ? 'Aqui está a sua chave do Tom Certo Pro' : 'Seu Tom Certo Pro chegou!'
+  const intro = teste
+    ? 'Sua conta foi criada. Você tem <strong>7 dias grátis</strong> com tudo do Tom Certo liberado. Toque no botão abaixo para entrar no app — o acesso é ativado sozinho.'
+    : tipo === 'renovacao'
     ? `Recebemos o pagamento do <strong>${esc(plano?.nome || 'Tom Certo Pro')}</strong>. Os dias foram somados na <strong>mesma chave</strong> — não precisa fazer nada no app.`
     : tipo === 'reenvio'
       ? 'Você pediu para receber de novo a sua chave do Tom Certo Pro.'
@@ -35,15 +38,15 @@ async function enviarEmailTomCerto({ destinatario, nomeCliente, chave, expiraEm,
       <h2 style="color:#1b1d3a;margin-top:0">Olá, ${esc(nomeCliente)}! 🎤</h2>
       <p style="color:#374151;line-height:1.6">${intro}</p>
       <div style="background:#F3F1FF;border-radius:10px;padding:20px;margin:24px 0;text-align:center">
-        <div style="font-size:11px;font-weight:700;color:#6b6f99;text-transform:uppercase;margin-bottom:8px">Sua chave do Tom Certo Pro</div>
+        <div style="font-size:11px;font-weight:700;color:#6b6f99;text-transform:uppercase;margin-bottom:8px">${teste ? 'Sua chave de acesso' : 'Sua chave do Tom Certo Pro'}</div>
         <div style="font-size:22px;font-weight:900;color:#1b1d3a;letter-spacing:2px;font-family:monospace">${esc(chave)}</div>
         <div style="font-size:12px;color:#6b6f99;margin-top:8px">Válida até <strong>${dataBR(expiraEm)}</strong> · até 3 aparelhos</div>
       </div>
       <div style="text-align:center;margin:28px 0">
-        <a href="${app}/#/pro" style="background:#2a2fff;color:#fff;padding:14px 30px;border-radius:10px;text-decoration:none;font-weight:800;display:inline-block">Abrir o Tom Certo e ativar</a>
+        <a href="${app}/#/pro?chave=${encodeURIComponent(chave)}" style="background:#2a2fff;color:#fff;padding:14px 30px;border-radius:10px;text-decoration:none;font-weight:800;display:inline-block">${teste ? 'Entrar no Tom Certo' : 'Abrir o Tom Certo e ativar'}</a>
       </div>
       <div style="background:#FFF7ED;border:1px solid #FED7AA;border-radius:8px;padding:14px;font-size:13px;color:#9A3412">
-        <strong>Como ativar:</strong> abra o Tom Certo, toque em <strong>Seja Pro</strong>, cole a chave em <strong>Já tenho uma chave</strong> e toque em <strong>Ativar</strong>. Faça o mesmo em cada aparelho (até 3).
+        <strong>Como ativar:</strong> toque no botão acima em cada aparelho (até 3). Se preferir, abra o Tom Certo, cole a chave em <strong>Já tenho uma chave</strong> e toque em <strong>Ativar</strong>.${teste ? ' Quando o teste acabar, assine com este mesmo e-mail e continue usando a mesma chave.' : ''}
       </div>
       <p style="color:#6b6f99;font-size:12px;margin-top:28px;text-align:center">
         Guarde este e-mail: a chave é pessoal. Para renovar, compre de novo com este mesmo e-mail que os dias são somados.<br>
@@ -55,7 +58,7 @@ async function enviarEmailTomCerto({ destinatario, nomeCliente, chave, expiraEm,
   await transporter.sendMail({
     from: '"Tom Certo · Mobilix" <' + process.env.GMAIL_USER + '>',
     to: destinatario,
-    subject: tipo === 'reenvio' ? 'Sua chave do Tom Certo Pro' : '🎤 ' + titulo,
+    subject: tipo === 'reenvio' ? 'Sua chave do Tom Certo' : '🎤 ' + titulo,
     html,
   })
 }
@@ -98,4 +101,43 @@ async function processarPagamentoTomCerto({ idPagamento, email, plano }) {
   return { ...licenca, tipo }
 }
 
-module.exports = { processarPagamentoTomCerto, enviarEmailTomCerto, dataBR }
+// Teste grátis: cria uma chave de 7 dias (um teste por e-mail e um por aparelho).
+// Devolve { tipo: 'novo' | 'existente' | 'aparelho' }.
+const DIAS_TESTE = 7
+async function criarTesteTomCerto({ email, idMaquina }) {
+  const [jaEmail] = await db.query(
+    "SELECT * FROM licencas WHERE produto = 'tomcerto' AND LOWER(email_cliente) = LOWER(?) AND status = 'ativa' ORDER BY id DESC LIMIT 1",
+    [email]
+  )
+  const [testeEmail] = await db.query('SELECT id FROM testes_tomcerto WHERE LOWER(email) = LOWER(?)', [email])
+  if (jaEmail.length > 0 || testeEmail.length > 0) {
+    if (jaEmail[0]) {
+      const l = jaEmail[0]
+      await enviarEmailTomCerto({ destinatario: l.email_cliente, nomeCliente: l.nome_cliente || 'Cliente', chave: l.chave, expiraEm: l.expira_em, tipo: 'reenvio' })
+    }
+    return { tipo: 'existente' }
+  }
+  const [jaAparelho] = await db.query('SELECT id FROM testes_tomcerto WHERE id_maquina = ? LIMIT 1', [idMaquina])
+  if (jaAparelho.length > 0) return { tipo: 'aparelho' }
+
+  const chave = gerarChaveLicenca('TOMC')
+  const nomeCliente = email.split('@')[0] || 'Cliente'
+  const [r] = await db.query(
+    `INSERT INTO licencas (chave, email_cliente, nome_cliente, plano_id, maquinas_permitidas, status, produto, expira_em)
+     VALUES (?, ?, ?, 'tomcerto-teste', 3, 'ativa', 'tomcerto', NOW() + make_interval(days => ?::int)) RETURNING *`,
+    [chave, email, nomeCliente, DIAS_TESTE]
+  )
+  const licenca = r[0]
+  const [t] = await db.query(
+    'INSERT INTO testes_tomcerto (email, id_maquina, licenca_id) VALUES (?, ?, ?) ON CONFLICT (email) DO NOTHING RETURNING id',
+    [email, idMaquina, licenca.id]
+  )
+  if (t.length === 0) { // corrida: outro pedido igual chegou junto
+    await db.query("UPDATE licencas SET status = 'cancelada' WHERE id = ?", [licenca.id])
+    return { tipo: 'existente' }
+  }
+  await enviarEmailTomCerto({ destinatario: email, nomeCliente, chave, expiraEm: licenca.expira_em, tipo: 'teste' })
+  return { tipo: 'novo' }
+}
+
+module.exports = { processarPagamentoTomCerto, enviarEmailTomCerto, criarTesteTomCerto, dataBR }
