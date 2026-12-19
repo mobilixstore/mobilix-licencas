@@ -21,6 +21,12 @@ async function migrar() {
     criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP
   )`)
   await db.query('CREATE INDEX IF NOT EXISTS testes_tomcerto_maquina ON testes_tomcerto (id_maquina)')
+  // Troca de aparelhos do Tom Certo: guarda quando o cliente desconectou os outros aparelhos (limite por mês)
+  await db.query(`CREATE TABLE IF NOT EXISTS trocas_aparelho_tomcerto (
+    id SERIAL PRIMARY KEY,
+    licenca_id INT NOT NULL REFERENCES licencas(id) ON DELETE CASCADE,
+    criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+  )`)
   console.log('Banco de licenças conferido (Tom Certo pronto).')
 }
 

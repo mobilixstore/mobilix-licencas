@@ -123,7 +123,19 @@ router.post('/tomcerto/ativar', async (req, res) => {
     if (ja.length === 0) {
       const [c] = await db.query('SELECT COUNT(*) AS total FROM licencas_maquinas WHERE licenca_id = ?', [licenca.id])
       if (Number(c[0].total) >= licenca.maquinas_permitidas) {
-        return res.status(403).json({ erro: `Esta chave já está ativa em ${licenca.maquinas_permitidas} aparelhos. Para trocar de aparelho, fale com a Mobilix.` })
+        // O dono da chave pode desconectar os outros aparelhos e entrar neste (até 3 vezes a cada 30 dias)
+        const [t] = await db.query("SELECT COUNT(*) AS total FROM trocas_aparelho_tomcerto WHERE licenca_id = ? AND criado_em > NOW() - INTERVAL '30 days'", [licenca.id])
+        const podeTrocar = Number(t[0].total) < 3
+        if (!req.body?.substituir || !podeTrocar) {
+          return res.status(403).json({
+            erro: podeTrocar
+              ? `Esta chave já está ativa em ${licenca.maquinas_permitidas} aparelhos.`
+              : `Esta chave já está ativa em ${licenca.maquinas_permitidas} aparelhos e já trocou de aparelho 3 vezes neste mês. Fale com a Mobilix.`,
+            podeTrocar
+          })
+        }
+        await db.query('DELETE FROM licencas_maquinas WHERE licenca_id = ?', [licenca.id])
+        await db.query('INSERT INTO trocas_aparelho_tomcerto (licenca_id) VALUES (?)', [licenca.id])
       }
       await db.query('INSERT INTO licencas_maquinas (licenca_id, id_maquina, nome_maquina) VALUES (?, ?, ?)', [licenca.id, idMaquina, String(nomeMaquina || 'Aparelho').slice(0, 150)])
     }
@@ -148,6 +160,21 @@ router.post('/tomcerto/verificar', async (req, res) => {
   } catch (err) {
     console.error('Erro ao verificar Tom Certo:', err.message)
     res.status(503).json({ valida: false, erro: 'indisponivel' })
+  }
+})
+
+// Sair do aparelho: libera a vaga deste aparelho na chave.
+router.post('/tomcerto/desativar', async (req, res) => {
+  const chave = chaveLimpa(req.body?.chave)
+  const { idMaquina } = req.body || {}
+  if (!chave || !aparelhoValido(idMaquina)) return res.status(400).json({ erro: 'Dados inválidos.' })
+  try {
+    const licenca = await buscarTomCerto(chave)
+    if (licenca) await db.query('DELETE FROM licencas_maquinas WHERE licenca_id = ? AND id_maquina = ?', [licenca.id, idMaquina])
+    res.json({ sucesso: true })
+  } catch (err) {
+    console.error('Erro ao desativar aparelho Tom Certo:', err.message)
+    res.status(500).json({ erro: 'Não foi possível liberar o aparelho agora.' })
   }
 })
 
