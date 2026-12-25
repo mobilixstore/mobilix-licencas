@@ -122,6 +122,17 @@
   .email-box input { width: 100%; padding: 14px 16px; border: 2px solid #E2E8F8; border-radius: 12px; font-size: 15px; outline: none; background: #fff; }
   .email-box input:focus { border-color: var(--azul-claro); }
   .email-box small { display: block; color: var(--cinza); font-size: 12px; margin-top: 6px; }
+  .btn-pix { background: #00A868 !important; color: #fff !important; margin-bottom: 8px; }
+  .btn-cartao { margin-top: 0; }
+  .pix-fundo { position: fixed; inset: 0; background: rgba(13,46,110,.6); display: none; align-items: center; justify-content: center; z-index: 50; padding: 16px; }
+  .pix-caixa { background: #fff; border-radius: 16px; max-width: 380px; width: 100%; padding: 22px; text-align: center; }
+  .pix-caixa h3 { color: var(--azul-escuro); margin-bottom: 4px; }
+  .pix-valor { font-size: 22px; font-weight: 900; color: #00A868; margin-bottom: 10px; }
+  .pix-caixa img { width: 230px; height: 230px; max-width: 100%; border: 1px solid #E2E8F8; border-radius: 10px; }
+  .pix-caixa textarea { width: 100%; height: 70px; font-size: 11px; margin-top: 10px; border: 1px solid #E2E8F8; border-radius: 8px; padding: 6px; resize: none; }
+  .pix-copiar { background: var(--azul-claro); color: #fff; border: none; border-radius: 10px; padding: 11px; width: 100%; font-weight: 800; margin-top: 8px; cursor: pointer; }
+  .pix-status { font-size: 13px; color: var(--cinza); margin-top: 10px; }
+  .pix-fechar { background: none; border: none; color: var(--cinza); margin-top: 10px; cursor: pointer; text-decoration: underline; }
 </style>
 </head>
 <body>
@@ -182,7 +193,8 @@
         <div class="plano-desc">Licença anual para 1 computador</div>
         <div class="plano-preco">R$ 297<span>,00</span></div>
         <div class="plano-parcelamento">ou em até 12x de R$ 24,75 no cartão · por ano</div>
-        <button class="btn-comprar" onclick="comprar('basico', this)">Comprar Agora</button>
+        <button class="btn-comprar btn-pix" onclick="pagarPix('basico', this)">⚡ Pagar com Pix</button>
+        <button class="btn-comprar btn-cartao" onclick="comprar('basico', this)">💳 Cartão ou Boleto</button>
         <div class="erro-msg">Erro ao gerar pagamento. Tente novamente.</div>
       </div>
 
@@ -192,7 +204,8 @@
         <div class="plano-desc">Licença anual para até 3 computadores</div>
         <div class="plano-preco">R$ 497<span>,00</span></div>
         <div class="plano-parcelamento">ou em até 12x de R$ 41,42 no cartão · por ano</div>
-        <button class="btn-comprar" onclick="comprar('pro', this)">Comprar Agora</button>
+        <button class="btn-comprar btn-pix" onclick="pagarPix('pro', this)">⚡ Pagar com Pix</button>
+        <button class="btn-comprar btn-cartao" onclick="comprar('pro', this)">💳 Cartão ou Boleto</button>
         <div class="erro-msg">Erro ao gerar pagamento. Tente novamente.</div>
       </div>
 
@@ -201,7 +214,8 @@
         <div class="plano-desc">Licença anual para até 10 computadores (rede de lojas)</div>
         <div class="plano-preco">R$ 997<span>,00</span></div>
         <div class="plano-parcelamento">ou em até 12x de R$ 83,08 no cartão · por ano</div>
-        <button class="btn-comprar" onclick="comprar('premium', this)">Comprar Agora</button>
+        <button class="btn-comprar btn-pix" onclick="pagarPix('premium', this)">⚡ Pagar com Pix</button>
+        <button class="btn-comprar btn-cartao" onclick="comprar('premium', this)">💳 Cartão ou Boleto</button>
         <div class="erro-msg">Erro ao gerar pagamento. Tente novamente.</div>
       </div>
 
@@ -214,6 +228,94 @@
     Mobilix Soluções Digitais · Arame, MA<br>
     Após a confirmação do pagamento, você receberá por email o link de download e sua chave de licença.<br><strong>Não recebeu? Olhe a caixa de spam e a aba Promoções.</strong>
   </div>
+
+  <div class="pix-fundo" id="pixFundo">
+    <div class="pix-caixa">
+      <h3 id="pixPlano">Pagamento com Pix</h3>
+      <div class="pix-valor" id="pixValor"></div>
+      <img id="pixQr" alt="QR Code do Pix">
+      <textarea id="pixCodigo" readonly></textarea>
+      <button class="pix-copiar" onclick="copiarPix()">📋 Copiar código Pix (copia e cola)</button>
+      <div class="pix-status" id="pixStatus">Abra o app do seu banco, escolha Pix e leia o QR Code ou cole o código. ⏳ Aguardando pagamento...</div>
+      <button class="pix-fechar" onclick="fecharPix()">Fechar</button>
+    </div>
+  </div>
+
+  <script>
+    const API = 'https://mobilix-licencas-nkce.onrender.com'
+    let pixTimer = null
+    function emailValido(card) {
+      const erro = card.querySelector('.erro-msg')
+      erro.style.display = 'none'
+      const email = (document.getElementById('emailCliente').value || '').trim()
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        erro.textContent = 'Digite um e-mail válido acima para receber a licença.'
+        erro.style.display = 'block'
+        document.getElementById('emailCliente').focus()
+        return null
+      }
+      return email
+    }
+    async function pagarPix(planoId, botao) {
+      const card = botao.closest('.plano-card')
+      const erro = card.querySelector('.erro-msg')
+      const email = emailValido(card)
+      if (!email) return
+      const texto = botao.textContent
+      botao.disabled = true
+      botao.textContent = 'Gerando Pix...'
+      try {
+        const res = await fetch(API + '/checkout/pix/criar', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ planoId, email })
+        })
+        const d = await res.json()
+        if (!d.copiaECola) throw new Error(d.erro || 'Pix não gerado')
+        document.getElementById('pixPlano').textContent = d.plano
+        document.getElementById('pixValor').textContent = 'R$ ' + Number(d.valor).toFixed(2).replace('.', ',')
+        document.getElementById('pixQr').src = 'data:image/png;base64,' + d.qrCodeBase64
+        document.getElementById('pixCodigo').value = d.copiaECola
+        document.getElementById('pixStatus').textContent = 'Abra o app do seu banco, escolha Pix e leia o QR Code ou cole o código. ⏳ Aguardando pagamento...'
+        document.getElementById('pixFundo').style.display = 'flex'
+        acompanharPix(d.id, d.segredo)
+      } catch (err) {
+        erro.textContent = 'Erro: ' + err.message
+        erro.style.display = 'block'
+      } finally {
+        botao.disabled = false
+        botao.textContent = texto
+      }
+    }
+    function acompanharPix(id, segredo) {
+      clearInterval(pixTimer)
+      pixTimer = setInterval(async () => {
+        try {
+          const r = await fetch(API + '/checkout/pix/status', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id, segredo })
+          })
+          const d = await r.json()
+          if (d.status === 'approved') {
+            document.getElementById('pixStatus').textContent = '✅ Pagamento aprovado! Enviando sua licença por e-mail...'
+            if (d.pronto) { clearInterval(pixTimer); setTimeout(() => { window.location.href = 'obrigado.html' }, 1500) }
+          } else if (d.status === 'cancelled' || d.status === 'expired') {
+            clearInterval(pixTimer)
+            document.getElementById('pixStatus').textContent = 'Este Pix expirou. Feche e gere outro.'
+          }
+        } catch (e) {}
+      }, 4000)
+    }
+    function copiarPix() {
+      const c = document.getElementById('pixCodigo')
+      c.select()
+      try { navigator.clipboard.writeText(c.value) } catch (e) { document.execCommand('copy') }
+      document.getElementById('pixStatus').textContent = '📋 Código copiado! Cole no app do banco, na opção Pix Copia e Cola. ⏳ Aguardando pagamento...'
+    }
+    function fecharPix() {
+      clearInterval(pixTimer)
+      document.getElementById('pixFundo').style.display = 'none'
+    }
+  </script>
 
   <script>
     async function comprar(planoId, botao) {

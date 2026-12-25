@@ -7,6 +7,7 @@ const { MercadoPagoConfig, Payment } = require('mercadopago')
 const db = require('../config/database')
 const { getPlanoExato } = require('../config/planos')
 const { processarPagamentoTomCerto } = require('../utils/tomcerto')
+const { processarPagamentoMobilix } = require('../utils/mobilix')
 
 const client = new MercadoPagoConfig({ accessToken: process.env.MP_ACCESS_TOKEN })
 const URL_NOTIFICACAO = 'https://mobilix-licencas-nkce.onrender.com/webhook/mercadopago'
@@ -25,7 +26,8 @@ router.post('/criar', async (req, res) => {
   try {
     const plano = getPlanoExato(req.body?.planoId)
     const email = String(req.body?.email || '').trim().toLowerCase()
-    if (!plano || plano.produto !== 'tomcerto') return res.status(400).json({ erro: 'Escolha um plano do Tom Certo Pro.' })
+    if (!plano) return res.status(400).json({ erro: 'Escolha um plano.' })
+    const ehTomCerto = plano.produto === 'tomcerto'
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ erro: 'Informe um e-mail válido: a chave chega nele.' })
 
     const expira = new Date(Date.now() + 30 * 60000)
@@ -38,7 +40,7 @@ router.post('/criar', async (req, res) => {
         metadata: { plano_id: plano.id, email_cliente: email },
         notification_url: URL_NOTIFICACAO,
         date_of_expiration: expira.toISOString().replace('Z', '-00:00'),
-        statement_descriptor: 'TOMCERTO',
+        statement_descriptor: ehTomCerto ? 'TOMCERTO' : 'MOBILIX',
       },
       requestOptions: { idempotencyKey: crypto.randomUUID() },
     })
@@ -72,6 +74,18 @@ router.post('/status', async (req, res) => {
     const email = String(p.metadata?.email_cliente || p.payer?.email || '').trim()
     if (plano?.produto === 'tomcerto' && email.includes('@')) {
       try { await processarPagamentoTomCerto({ idPagamento: id, email, plano }) } catch (e) { console.error('Pix aprovado, erro ao processar:', e.message) }
+    }
+    // MobilixStore: cria a licenca e manda o e-mail (se o aviso do Mercado Pago ainda nao chegou)
+    if (plano && plano.produto !== 'tomcerto') {
+      if (!email.includes('@')) return res.json({ status: 'approved', pronto: false })
+      try {
+        await processarPagamentoMobilix({ idPagamento: id, email, plano })
+        const [pp] = await db.query('SELECT licenca_id FROM pagamentos_processados WHERE id_pagamento = ?', [id])
+        return res.json({ status: 'approved', pronto: !!(pp[0] && pp[0].licenca_id) })
+      } catch (e) {
+        console.error('Pix MobilixStore aprovado, erro ao processar:', e.message)
+        return res.json({ status: 'approved', pronto: false })
+      }
     }
     const [l] = await db.query(
       'SELECT l.chave, l.expira_em FROM pagamentos_processados p JOIN licencas l ON l.id = p.licenca_id WHERE p.id_pagamento = ?',
