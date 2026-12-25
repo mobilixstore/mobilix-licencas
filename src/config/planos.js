@@ -1,24 +1,30 @@
 const PLANOS = {
+  // ===== MobilixStore =====
+  // Licença anual: vale 365 dias. Comprar de novo com o mesmo e-mail soma 365 dias na mesma chave.
+  // Licenças antigas (sem data de vencimento) continuam valendo para sempre.
   basico: {
     id: 'basico',
     nome: 'MobilixStore Básico',
     maquinas: 1,
+    dias: 365,
     preco: 297,
-    descricao: 'Licença para uso em 1 computador',
+    descricao: 'Licença anual para uso em 1 computador',
   },
   pro: {
     id: 'pro',
     nome: 'MobilixStore Pro',
     maquinas: 3,
+    dias: 365,
     preco: 497,
-    descricao: 'Licença para uso em até 3 computadores',
+    descricao: 'Licença anual para uso em até 3 computadores',
   },
   premium: {
     id: 'premium',
     nome: 'MobilixStore Premium',
     maquinas: 10,
+    dias: 365,
     preco: 997,
-    descricao: 'Licença para uso em até 10 computadores (rede de lojas)',
+    descricao: 'Licença anual para uso em até 10 computadores (rede de lojas)',
   },
 
   // ===== Tom Certo (app para cantores) =====
