@@ -94,6 +94,7 @@ router.post('/mercadopago', async (req, res) => {
       chaveLicenca: chave,
       plano,
       linkDownload,
+      expiraEm: licenca.expira_em,
     })
 
     console.log('Licença gerada e enviada com sucesso:', chave, 'para', email)
