@@ -42,6 +42,15 @@ router.post('/mercadopago', async (req, res) => {
       return res.status(200).send(lic ? 'ok' : 'ja processado')
     }
 
+    // MobilixStore: licença anual. Cada pagamento é processado uma vez só (o Mercado Pago pode avisar repetido).
+    const plano = getPlano(planoId)
+    const [marcado] = await db.query(
+      'INSERT INTO pagamentos_processados (id_pagamento, plano_id) VALUES (?, ?) ON CONFLICT (id_pagamento) DO NOTHING RETURNING id_pagamento',
+      [idPagamento, plano.id]
+    )
+    if (marcado.length === 0) {
+      return res.status(200).send('ja processado')
+    }
     const [existente] = await db.query(
       'SELECT id FROM licencas WHERE id_pagamento = ?',
       [idPagamento]
@@ -50,14 +59,32 @@ router.post('/mercadopago', async (req, res) => {
       return res.status(200).send('ja processado')
     }
 
-    const plano = getPlano(planoId)
-    const chave = gerarChaveLicenca()
-
-    await db.query(
-      `INSERT INTO licencas (chave, email_cliente, nome_cliente, plano_id, maquinas_permitidas, id_pagamento, status)
-       VALUES (?, ?, ?, ?, ?, ?, 'ativa')`,
-      [chave, email, nomeCliente, plano.id, plano.maquinas, idPagamento]
+    const dias = plano.dias || 365
+    // Renovação: se o mesmo e-mail já tem licença anual ativa, soma os dias na MESMA chave.
+    // Licenças antigas (sem data de vencimento) não entram aqui: elas continuam sem vencer.
+    const [atuais] = await db.query(
+      "SELECT * FROM licencas WHERE produto = 'mobilixstore' AND LOWER(email_cliente) = LOWER(?) AND status = 'ativa' AND expira_em IS NOT NULL ORDER BY id DESC LIMIT 1",
+      [email]
     )
+    let licenca
+    if (atuais.length > 0) {
+      const [r] = await db.query(
+        `UPDATE licencas SET plano_id = ?, maquinas_permitidas = GREATEST(maquinas_permitidas, ?),
+           expira_em = GREATEST(expira_em, NOW()) + make_interval(days => ?::int)
+         WHERE id = ? RETURNING *`,
+        [plano.id, plano.maquinas, dias, atuais[0].id]
+      )
+      licenca = r[0]
+    } else {
+      const [r] = await db.query(
+        `INSERT INTO licencas (chave, email_cliente, nome_cliente, plano_id, maquinas_permitidas, id_pagamento, status, produto, expira_em)
+         VALUES (?, ?, ?, ?, ?, ?, 'ativa', 'mobilixstore', NOW() + make_interval(days => ?::int)) RETURNING *`,
+        [gerarChaveLicenca(), email, nomeCliente, plano.id, plano.maquinas, idPagamento, dias]
+      )
+      licenca = r[0]
+    }
+    await db.query('UPDATE pagamentos_processados SET licenca_id = ? WHERE id_pagamento = ?', [licenca.id, idPagamento])
+    const chave = licenca.chave
 
     const linkDownload = process.env.LINK_DOWNLOAD_SISTEMA || 'https://mobilixsaas.com.br/download'
 
