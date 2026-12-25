@@ -22,6 +22,11 @@ router.post('/ativar', async (req, res) => {
       return res.status(403).json({ erro: 'Esta licença está bloqueada. Entre em contato com a Mobilix.' })
     }
 
+    // Licença anual: se tiver data de vencimento e já passou, não ativa. Licenças antigas (sem data) não vencem.
+    if (licenca.expira_em && new Date(licenca.expira_em) <= new Date()) {
+      return res.status(403).json({ erro: 'Esta licença venceu. Renove o MobilixStore com o mesmo e-mail da compra para continuar usando a mesma chave.' })
+    }
+
     const [maquinas] = await db.query(
       'SELECT * FROM licencas_maquinas WHERE licenca_id = ? AND id_maquina = ?',
       [licenca.id, idMaquina]
@@ -72,6 +77,10 @@ router.post('/verificar', async (req, res) => {
     const [licencas] = await db.query('SELECT * FROM licencas WHERE chave = ?', [chave])
     if (licencas.length === 0 || licencas[0].status !== 'ativa') {
       return res.json({ valida: false })
+    }
+    // Licença anual vencida deixa de valer (licenças antigas, sem data, continuam valendo)
+    if (licencas[0].expira_em && new Date(licencas[0].expira_em) <= new Date()) {
+      return res.json({ valida: false, motivo: 'vencida', expiraEm: new Date(licencas[0].expira_em).toISOString() })
     }
 
     const [maquinas] = await db.query(
