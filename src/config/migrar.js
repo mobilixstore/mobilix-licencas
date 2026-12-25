@@ -27,7 +27,15 @@ async function migrar() {
     licenca_id INT NOT NULL REFERENCES licencas(id) ON DELETE CASCADE,
     criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP
   )`)
-  console.log('Banco de licenças conferido (Tom Certo pronto).')
+  // Teste grátis do MobilixStore: um por e-mail e um por computador
+  await db.query(`CREATE TABLE IF NOT EXISTS testes_mobilixstore (
+    id SERIAL PRIMARY KEY,
+    email VARCHAR(150) NOT NULL UNIQUE,
+    id_maquina VARCHAR(80) NOT NULL UNIQUE,
+    licenca_id INT REFERENCES licencas(id) ON DELETE SET NULL,
+    criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+  )`)
+  console.log('Banco de licenças conferido (Tom Certo e teste do MobilixStore prontos).')
 }
 
 module.exports = { migrar }
