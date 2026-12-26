@@ -104,7 +104,7 @@ async function processarPagamentoTomCerto({ idPagamento, email, plano }) {
 // Teste grátis: cria uma chave de 7 dias (um teste por e-mail e um por aparelho).
 // Devolve { tipo: 'novo' | 'existente' | 'aparelho' }.
 const DIAS_TESTE = 7
-async function criarTesteTomCerto({ email, idMaquina, plano = null, metodo = null }) {
+async function criarTesteTomCerto({ email, idMaquina, plano = null, metodo = null, nome = null, telefone = null, cidade = null, uf = null }) {
   const [jaEmail] = await db.query(
     "SELECT * FROM licencas WHERE produto = 'tomcerto' AND LOWER(email_cliente) = LOWER(?) AND status = 'ativa' ORDER BY id DESC LIMIT 1",
     [email]
@@ -121,7 +121,7 @@ async function criarTesteTomCerto({ email, idMaquina, plano = null, metodo = nul
   if (jaAparelho.length > 0) return { tipo: 'aparelho' }
 
   const chave = gerarChaveLicenca('TOMC')
-  const nomeCliente = email.split('@')[0] || 'Cliente'
+  const nomeCliente = (nome && nome.trim()) || email.split('@')[0] || 'Cliente'
   const [r] = await db.query(
     `INSERT INTO licencas (chave, email_cliente, nome_cliente, plano_id, maquinas_permitidas, status, produto, expira_em)
      VALUES (?, ?, ?, 'tomcerto-teste', 3, 'ativa', 'tomcerto', NOW() + make_interval(days => ?::int)) RETURNING *`,
@@ -129,8 +129,8 @@ async function criarTesteTomCerto({ email, idMaquina, plano = null, metodo = nul
   )
   const licenca = r[0]
   const [t] = await db.query(
-    'INSERT INTO testes_tomcerto (email, id_maquina, licenca_id, plano_pref, metodo_pref) VALUES (?, ?, ?, ?, ?) ON CONFLICT (email) DO NOTHING RETURNING id',
-    [email, idMaquina, licenca.id, plano, metodo]
+    'INSERT INTO testes_tomcerto (email, id_maquina, licenca_id, plano_pref, metodo_pref, nome, telefone, cidade, uf) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (email) DO NOTHING RETURNING id',
+    [email, idMaquina, licenca.id, plano, metodo, nome, telefone, cidade, uf]
   )
   if (t.length === 0) { // corrida: outro pedido igual chegou junto
     await db.query("UPDATE licencas SET status = 'cancelada' WHERE id = ?", [licenca.id])

@@ -227,7 +227,12 @@ router.post('/tomcerto/teste', async (req, res) => {
   try {
     const plano = ['tomcerto-mensal', 'tomcerto-anual'].includes(req.body?.plano) ? req.body.plano : null
     const metodo = ['pix', 'cartao'].includes(req.body?.metodo) ? req.body.metodo : null
-    const r = await criarTesteTomCerto({ email, idMaquina, plano, metodo })
+    const limpo = (v, n) => String(v || '').replace(/\s+/g, ' ').trim().slice(0, n) || null
+    const nome = limpo(req.body?.nome, 120)
+    const telefone = String(req.body?.telefone || '').replace(/\D/g, '').slice(0, 13) || null
+    const cidade = limpo(req.body?.cidade, 80)
+    const uf = /^[A-Z]{2}$/.test(String(req.body?.uf || '')) ? req.body.uf : null
+    const r = await criarTesteTomCerto({ email, idMaquina, plano, metodo, nome, telefone, cidade, uf })
     if (r.tipo === 'aparelho') return res.status(409).json({ erro: 'Este aparelho já usou o teste grátis. Assine o Tom Certo para continuar, ou entre com a chave que chegou no seu e-mail.' })
     res.json({ mensagem: r.tipo === 'novo'
       ? `Pronto! Enviamos sua chave de acesso para ${email}. Abra o e-mail e toque em "Entrar no Tom Certo" (veja também o spam).`

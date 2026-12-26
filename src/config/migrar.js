@@ -25,6 +25,11 @@ async function migrar() {
   await db.query('ALTER TABLE testes_tomcerto ADD COLUMN IF NOT EXISTS plano_pref VARCHAR(30) NULL')
   await db.query('ALTER TABLE testes_tomcerto ADD COLUMN IF NOT EXISTS metodo_pref VARCHAR(10) NULL')
   await db.query('ALTER TABLE testes_tomcerto ADD COLUMN IF NOT EXISTS lembrete_em TIMESTAMP NULL')
+  // Dados básicos do cadastro do teste
+  await db.query('ALTER TABLE testes_tomcerto ADD COLUMN IF NOT EXISTS nome VARCHAR(120) NULL')
+  await db.query('ALTER TABLE testes_tomcerto ADD COLUMN IF NOT EXISTS telefone VARCHAR(15) NULL')
+  await db.query('ALTER TABLE testes_tomcerto ADD COLUMN IF NOT EXISTS cidade VARCHAR(80) NULL')
+  await db.query('ALTER TABLE testes_tomcerto ADD COLUMN IF NOT EXISTS uf VARCHAR(2) NULL')
   // Troca de aparelhos do Tom Certo: guarda quando o cliente desconectou os outros aparelhos (limite por mês)
   await db.query(`CREATE TABLE IF NOT EXISTS trocas_aparelho_tomcerto (
     id SERIAL PRIMARY KEY,
