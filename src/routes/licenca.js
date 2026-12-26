@@ -225,7 +225,9 @@ router.post('/tomcerto/teste', async (req, res) => {
   if (ultimos.length >= 5) return res.status(429).json({ erro: 'Muitos pedidos seguidos. Tente de novo daqui a 1 hora.' })
   pedidosTeste.set(chaveLimite, [...ultimos, agora])
   try {
-    const r = await criarTesteTomCerto({ email, idMaquina })
+    const plano = ['tomcerto-mensal', 'tomcerto-anual'].includes(req.body?.plano) ? req.body.plano : null
+    const metodo = ['pix', 'cartao'].includes(req.body?.metodo) ? req.body.metodo : null
+    const r = await criarTesteTomCerto({ email, idMaquina, plano, metodo })
     if (r.tipo === 'aparelho') return res.status(409).json({ erro: 'Este aparelho já usou o teste grátis. Assine o Tom Certo para continuar, ou entre com a chave que chegou no seu e-mail.' })
     res.json({ mensagem: r.tipo === 'novo'
       ? `Pronto! Enviamos sua chave de acesso para ${email}. Abra o e-mail e toque em "Entrar no Tom Certo" (veja também o spam).`

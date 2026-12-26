@@ -21,6 +21,10 @@ async function migrar() {
     criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP
   )`)
   await db.query('CREATE INDEX IF NOT EXISTS testes_tomcerto_maquina ON testes_tomcerto (id_maquina)')
+  // Plano e forma de pagamento escolhidos no cadastro (para lembrar no fim do teste)
+  await db.query('ALTER TABLE testes_tomcerto ADD COLUMN IF NOT EXISTS plano_pref VARCHAR(30) NULL')
+  await db.query('ALTER TABLE testes_tomcerto ADD COLUMN IF NOT EXISTS metodo_pref VARCHAR(10) NULL')
+  await db.query('ALTER TABLE testes_tomcerto ADD COLUMN IF NOT EXISTS lembrete_em TIMESTAMP NULL')
   // Troca de aparelhos do Tom Certo: guarda quando o cliente desconectou os outros aparelhos (limite por mês)
   await db.query(`CREATE TABLE IF NOT EXISTS trocas_aparelho_tomcerto (
     id SERIAL PRIMARY KEY,

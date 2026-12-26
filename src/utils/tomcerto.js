@@ -104,7 +104,7 @@ async function processarPagamentoTomCerto({ idPagamento, email, plano }) {
 // Teste grátis: cria uma chave de 7 dias (um teste por e-mail e um por aparelho).
 // Devolve { tipo: 'novo' | 'existente' | 'aparelho' }.
 const DIAS_TESTE = 7
-async function criarTesteTomCerto({ email, idMaquina }) {
+async function criarTesteTomCerto({ email, idMaquina, plano = null, metodo = null }) {
   const [jaEmail] = await db.query(
     "SELECT * FROM licencas WHERE produto = 'tomcerto' AND LOWER(email_cliente) = LOWER(?) AND status = 'ativa' ORDER BY id DESC LIMIT 1",
     [email]
@@ -129,8 +129,8 @@ async function criarTesteTomCerto({ email, idMaquina }) {
   )
   const licenca = r[0]
   const [t] = await db.query(
-    'INSERT INTO testes_tomcerto (email, id_maquina, licenca_id) VALUES (?, ?, ?) ON CONFLICT (email) DO NOTHING RETURNING id',
-    [email, idMaquina, licenca.id]
+    'INSERT INTO testes_tomcerto (email, id_maquina, licenca_id, plano_pref, metodo_pref) VALUES (?, ?, ?, ?, ?) ON CONFLICT (email) DO NOTHING RETURNING id',
+    [email, idMaquina, licenca.id, plano, metodo]
   )
   if (t.length === 0) { // corrida: outro pedido igual chegou junto
     await db.query("UPDATE licencas SET status = 'cancelada' WHERE id = ?", [licenca.id])
@@ -140,4 +140,42 @@ async function criarTesteTomCerto({ email, idMaquina }) {
   return { tipo: 'novo' }
 }
 
-module.exports = { processarPagamentoTomCerto, enviarEmailTomCerto, criarTesteTomCerto, dataBR }
+const NOMES_PLANO = { 'tomcerto-mensal': 'Plano Mensal (R$ 29,90 por 30 dias)', 'tomcerto-anual': 'Plano Anual (R$ 238,90 por 1 ano)' }
+
+// Um dia antes do fim do teste: e-mail com o plano e a forma de pagamento que o cliente escolheu no cadastro.
+async function lembrarFimDosTestes() {
+  const [lista] = await db.query(
+    `SELECT t.id, t.email, t.plano_pref, t.metodo_pref, l.expira_em, l.nome_cliente
+       FROM testes_tomcerto t JOIN licencas l ON l.id = t.licenca_id
+      WHERE t.lembrete_em IS NULL AND l.plano_id = 'tomcerto-teste' AND l.status = 'ativa'
+        AND l.expira_em BETWEEN NOW() AND NOW() + INTERVAL '30 hours'`
+  )
+  for (const t of lista) {
+    const plano = NOMES_PLANO[t.plano_pref] ? t.plano_pref : 'tomcerto-mensal'
+    const metodo = t.metodo_pref === 'cartao' ? 'cartao' : 'pix'
+    const link = `${URL_APP()}/#/pro?plano=${plano}&metodo=${metodo}&email=${encodeURIComponent(t.email)}`
+    const html = `
+  <div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto">
+    <div style="background:linear-gradient(135deg,#2a2fff,#c04dff,#ff3d77);padding:26px;text-align:center;border-radius:12px 12px 0 0">
+      <div style="display:inline-block;background:#fff;color:#2a2fff;font-weight:900;font-size:22px;padding:10px 18px;border-radius:12px">♪ Tom Certo</div>
+    </div>
+    <div style="background:#fff;padding:30px;border:1px solid #E5E7F5;border-top:none">
+      <h2 style="color:#1b1d3a;margin-top:0">Olá, ${esc(t.nome_cliente || 'cantor')}! 🎤</h2>
+      <p style="color:#374151;line-height:1.6">Seu teste grátis do Tom Certo termina em <strong>${dataBR(t.expira_em)}</strong>.</p>
+      <p style="color:#374151;line-height:1.6">No cadastro você escolheu o <strong>${NOMES_PLANO[plano]}</strong>, pagando com <strong>${metodo === 'pix' ? 'Pix' : 'cartão'}</strong>. Para continuar sem parar, é só tocar no botão: o pagamento já abre pronto e a <strong>mesma chave</strong> continua valendo.</p>
+      <div style="text-align:center;margin:28px 0">
+        <a href="${link}" style="background:#ff3d77;color:#fff;padding:14px 30px;border-radius:10px;text-decoration:none;font-weight:800;display:inline-block">Continuar com o ${plano === 'tomcerto-anual' ? 'Plano Anual' : 'Plano Mensal'}</a>
+      </div>
+      <p style="color:#6b6f99;font-size:12px;text-align:center">Nada é cobrado sozinho: você só paga se tocar no botão e confirmar. Se não quiser continuar, é só ignorar este e-mail.</p>
+    </div>
+    <div style="text-align:center;padding:16px;color:#9aa0c0;font-size:11px">Mobilix Soluções Digitais · Arame, MA</div>
+  </div>`
+    try {
+      await transporter.sendMail({ from: '"Tom Certo · Mobilix" <' + process.env.GMAIL_USER + '>', to: t.email, subject: 'Seu teste do Tom Certo termina amanhã', html })
+      await db.query('UPDATE testes_tomcerto SET lembrete_em = NOW() WHERE id = ?', [t.id])
+      console.log('Lembrete de fim de teste enviado para', t.email)
+    } catch (e) { console.error('Falha no lembrete do teste:', e.message) }
+  }
+}
+
+module.exports = { processarPagamentoTomCerto, enviarEmailTomCerto, criarTesteTomCerto, lembrarFimDosTestes, dataBR }
